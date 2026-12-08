@@ -176,18 +176,59 @@
   }
 
   courseSelect.addEventListener("change", () => {
+    if (courseSelect.value === RETRY_VALUE) {
+      loadCourses({ rescan: true });
+      return;
+    }
     renderLessons(currentCourse());
     savePrefs({ course: courseSelect.value, lesson: "" });
   });
   lessonSelect.addEventListener("change", () => savePrefs({ lesson: lessonSelect.value }));
 
-  async function loadCourses() {
-    const res = await send("sca:courses");
-    if (!res?.ok || !res.data?.courses?.length) {
-      courseSelect.innerHTML = '<option value="">無法載入課程（後端未啟動？）</option>';
-      renderLessons(null);
-      setStatus("連不到後端，請確認後端已啟動。", "error");
+  const RETRY_VALUE = "__retry__";
+  let coursesLoading = false;
+  let coursesFromCache = false;
+
+  function showCourseLoadError(message) {
+    catalogue = { series: [], courses: [] };
+    coursesFromCache = false;
+    courseSelect.innerHTML =
+      '<option value="">無法載入課程</option>' + `<option value="${RETRY_VALUE}">↻ 重新載入課程</option>`;
+    renderLessons(null);
+    setStatus(message, "error");
+  }
+
+  /** Fetch the catalogue via the background worker. Never throws; on failure the menu offers a retry. */
+  async function loadCourses({ rescan = false } = {}) {
+    if (coursesLoading) return false;
+    coursesLoading = true;
+    // Keep the teacher's current pick when a refresh replaces an already-loaded (e.g. cached) catalogue.
+    const keep = catalogue.courses.length ? { course: courseSelect.value, lesson: lessonSelect.value } : null;
+    courseSelect.innerHTML = '<option value="">載入課程中…</option>';
+    let res;
+    try {
+      res = await send("sca:courses");
+    } catch (err) {
+      coursesLoading = false;
+      console.error("SCA course load failed:", err);
+      // The extension was reloaded/updated under this page: only a page refresh reconnects it.
+      const invalidated = /context invalidated/i.test(String(err?.message || err));
+      showCourseLoadError(invalidated ? "擴充功能已更新，請重新整理此頁面。" : "載入課程失敗，請重試。");
       return false;
+    }
+    coursesLoading = false;
+    if (!res?.ok || !res.data?.courses?.length) {
+      showCourseLoadError(
+        res?.ok ? "後端沒有回傳任何課程，請檢查 courses.json。" : "連不到後端，請確認後端已啟動後選「重新載入課程」。"
+      );
+      return false;
+    }
+    coursesFromCache = !!res.cached;
+    if (coursesFromCache) {
+      const when = new Date(res.savedAt).toLocaleString("zh-TW", { hour12: false });
+      setStatus(`連不到後端，暫用快取課程（${when}）。產生評語前請先啟動後端。`, "error");
+    } else {
+      setStatus("");
     }
     catalogue = { series: res.data.series || [], courses: res.data.courses };
     courseSelect.innerHTML =
@@ -198,9 +239,21 @@
           return `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}${range}</option>`;
         })
         .join("");
-    setCourseAndLesson(prefs.course || "", prefs.lesson || "");
+    if (keep) setCourseAndLesson(keep.course, keep.lesson);
+    else setCourseAndLesson(prefs.course || "", prefs.lesson || "");
+    if (rescan && !keep) scanPage(); // re-run page auto-fill now that course names can be recognised
     return true;
   }
+
+  // Retry automatically when the teacher comes back to the tab (e.g. after starting the backend),
+  // including when we're only showing the cached catalogue.
+  const retryIfMissing = () => {
+    if ((!catalogue.courses.length || coursesFromCache) && document.visibilityState === "visible") {
+      loadCourses({ rescan: true });
+    }
+  };
+  document.addEventListener("visibilitychange", retryIfMissing);
+  window.addEventListener("focus", retryIfMissing);
 
   // ---------- Keyword picker ----------
   const TAG_GROUPS = SITE.tagGroups || [];

@@ -70,9 +70,24 @@ async function loadAssets() {
   return { ok: true, html, css };
 }
 
+// Last good course catalogue, so the panel still works (course/lesson pickers, page auto-fill)
+// when the backend isn't running. Generating comments still needs the backend.
+const COURSE_CACHE_KEY = "courseCache";
+
+async function loadCourses() {
+  const res = await backendFetch("/v1/courses");
+  if (res.ok && res.data?.courses?.length) {
+    await chrome.storage.local.set({ [COURSE_CACHE_KEY]: { data: res.data, savedAt: Date.now() } });
+    return res;
+  }
+  const { [COURSE_CACHE_KEY]: cache } = await chrome.storage.local.get(COURSE_CACHE_KEY);
+  if (!cache?.data?.courses?.length) return res;
+  return { ok: true, data: cache.data, cached: true, savedAt: cache.savedAt, error: res.error };
+}
+
 const handlers = {
   "sca:assets": loadAssets,
-  "sca:courses": () => backendFetch("/v1/courses"),
+  "sca:courses": loadCourses,
   "sca:health": () => backendFetch("/health"),
   "sca:sync": syncContentScript,
   "sca:generate": async (msg) => {

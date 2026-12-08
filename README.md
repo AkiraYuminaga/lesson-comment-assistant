@@ -58,6 +58,19 @@ cargo run --release
 
 看到 `Listening on: http://127.0.0.1:8787` 就是啟動成功。可以打開 <http://127.0.0.1:8787/v1/courses> 確認課程有讀到。
 
+**（macOS 可選）開機自動在背景執行**，就不用每次手動開後端：
+
+```bash
+scripts/autostart-macos.sh install    # 註冊登入項目並立刻啟動
+scripts/autostart-macos.sh status     # 查看狀態與最近的 log
+scripts/autostart-macos.sh restart    # 改了 .env 或 config/ 之後重啟
+scripts/autostart-macos.sh uninstall  # 移除
+```
+
+Log 在 `~/Library/Logs/orangeapple-backend.log`。若專案放在「文件」「桌面」等受保護資料夾，macOS 可能擋住背景程式讀取 `.env` / `config/`（log 會出現 `Operation not permitted`），這時請把專案移到其他位置（例如 `~/orangeapple`）再重新 `install`。
+
+> 擴充功能會快取最後一次成功載入的課程。後端沒開時面板仍可選課程、自動帶入，只有「產生評語」需要後端；後端啟動後切回分頁就會自動改用最新課程。
+
 ### 3. 安裝擴充功能
 
 1. 打開 `chrome://extensions`，開啟右上角「開發人員模式」
@@ -116,7 +129,7 @@ cargo run --release
 
 | 想做的事 | 改哪裡 |
 |---|---|
-| 新增 / 修改課程內容 | `backend/config/courses.json`（重啟後端） |
+| 新增 / 修改課程內容 | `backend/config/courses.json`（重啟後端；用自動啟動的話跑 `scripts/autostart-macos.sh restart`） |
 | 評語語氣、字數、結尾句 | `backend/config/prompt.md`（重啟後端） |
 | 禁用詞、替換詞、名字最多出現幾次 | `backend/config/style.json`（重啟後端） |
 | 換 Gemini 模型、每分鐘請求上限 | `backend/.env` 的 `GEMINI_MODEL`、`RATE_LIMIT_PER_MINUTE` |
