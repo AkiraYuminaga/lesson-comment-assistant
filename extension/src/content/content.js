@@ -210,10 +210,15 @@
       res = await send("sca:courses");
     } catch (err) {
       coursesLoading = false;
-      console.error("SCA course load failed:", err);
       // The extension was reloaded/updated under this page: only a page refresh reconnects it.
-      const invalidated = /context invalidated/i.test(String(err?.message || err));
-      showCourseLoadError(invalidated ? "擴充功能已更新，請重新整理此頁面。" : "載入課程失敗，請重試。");
+      // That's expected, so don't log it (it would show up under エラー in chrome://extensions).
+      if (isOrphaned() || /context invalidated/i.test(String(err?.message || err))) {
+        stopAutoRetry();
+        showCourseLoadError("擴充功能已更新，請重新整理此頁面。");
+        return false;
+      }
+      console.error("SCA course load failed:", err);
+      showCourseLoadError("載入課程失敗，請重試。");
       return false;
     }
     coursesLoading = false;
@@ -247,11 +252,27 @@
 
   // Retry automatically when the teacher comes back to the tab (e.g. after starting the backend),
   // including when we're only showing the cached catalogue.
-  const retryIfMissing = () => {
+  // After the extension is reloaded, this (old) copy of the script is cut off from it for good.
+  function isOrphaned() {
+    try {
+      return !chrome.runtime?.id;
+    } catch {
+      return true;
+    }
+  }
+  function stopAutoRetry() {
+    document.removeEventListener("visibilitychange", retryIfMissing);
+    window.removeEventListener("focus", retryIfMissing);
+  }
+  function retryIfMissing() {
+    if (isOrphaned()) {
+      stopAutoRetry();
+      return;
+    }
     if ((!catalogue.courses.length || coursesFromCache) && document.visibilityState === "visible") {
       loadCourses({ rescan: true });
     }
-  };
+  }
   document.addEventListener("visibilitychange", retryIfMissing);
   window.addEventListener("focus", retryIfMissing);
 
@@ -613,6 +634,10 @@
       recordUsage();
       onText(text);
     } catch (err) {
+      if (isOrphaned()) {
+        setStatus("擴充功能已更新，請重新整理此頁面。", "error");
+        return;
+      }
       console.error("SCA API generate failed:", err);
       setStatus(describeError(err), "error");
     }
